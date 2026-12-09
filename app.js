@@ -62,9 +62,10 @@ function changeFilter(filter){
    const dx=old.rect.left-r.left,dy=old.rect.top-r.top;
    const sx=old.rect.width/r.width,sy=old.rect.height/r.height;
    if(Math.abs(dx)+Math.abs(dy)>1||Math.abs(sx-1)+Math.abs(sy-1)>.01){
-    // Avoid long cross-page flights when switching from a lower section.
-    const nearby=Math.abs(dy)<innerHeight*.65;
-    card.animate([{transform:nearby?`translate(${dx}px,${dy}px) scale(${sx},${sy})`:'translateY(8px)'},{transform:'none'}],
+    // Animate small local shifts only; large grid changes settle into place
+    // without cards crossing over one another or stretching their artwork.
+    const nearby=Math.abs(dx)<64&&Math.abs(dy)<64&&Math.abs(sx-1)<.12&&Math.abs(sy-1)<.12;
+    card.animate([{transform:nearby?`translate(${dx}px,${dy}px) scale(${sx},${sy})`:'translateY(6px) scale(.99)'},{transform:'none'}],
      {duration:270,easing:'cubic-bezier(.22,.8,.25,1)'});
    }
   }else{
