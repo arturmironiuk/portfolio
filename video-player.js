@@ -42,7 +42,7 @@ let preloadObserver, visibilityObserver;
 const activePlayers = new Map();
 const reducedData = matchMedia('(prefers-reduced-data: reduce)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const MAX_AUTOPLAY = 3;
+const MAX_AUTOPLAY = 4;
 const allowAutoplay = () => !navigator.connection?.saveData && !reducedData.matches && !reducedMotion.matches;
 const isFullscreen = player => document.fullscreenElement === player || document.webkitFullscreenElement === player || player.querySelector('video').webkitDisplayingFullscreen;
 function silenceOthers(video) {
@@ -238,11 +238,14 @@ export function initVideoPlayers(root=document) {
   activePlayers.clear();
   if ('IntersectionObserver' in window) {
     preloadObserver = new IntersectionObserver(entries=>{
-      for(const entry of entries) if(entry.isIntersecting){
-        if(!navigator.connection?.saveData && !reducedData.matches) loadMetadata(entry.target);
+      for(const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        // Preload only visible clips. Nearby posters remain cheap until the
+        // user scrolls to the video, avoiding many simultaneous MP4 requests.
+        if (!navigator.connection?.saveData && !reducedData.matches && !reducedMotion.matches) loadMetadata(entry.target);
         preloadObserver.unobserve(entry.target);
       }
-    },{rootMargin:'220px 0px'});
+    },{rootMargin:'0px'});
     visibilityObserver = new IntersectionObserver(entries=>{
       for(const entry of entries) {
         const state = activePlayers.get(entry.target);
