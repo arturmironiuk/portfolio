@@ -159,3 +159,5 @@ img::selection{background:transparent}
  height:calc(100% + 2px);
  top:-1px;
 }
+
+.project-info .project-download-link{color:inherit;text-decoration:underline;text-underline-offset:3px}
