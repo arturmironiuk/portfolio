@@ -102,8 +102,8 @@
 /* Keep the actual design colors and original artwork framing. */
 @media(max-width:700px){.hero h1{letter-spacing:-.02em}.contact h2,.project-footer h2{transform:rotate(-2deg)}}
 
-/* Let the native video poster be visible during muted autoplay startup. */
-.video-player.is-autoplaying .vp-poster{visibility:hidden}
+/* Hold the poster through buffering; uncover only when frames start playing. */
+.video-player.is-autoplaying:not(.is-ready) .vp-poster{visibility:visible}
 
 /* Gallery image lightbox, small filter transition and quiet autoplay on touch screens. */
 .work-results{display:grid;gap:96px;opacity:1;transition:opacity 150ms ease}
