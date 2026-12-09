@@ -20,7 +20,7 @@ const formatTime = value => {
 export function videoMarkup({source, poster, title}) {
   const label = escape(title.replace(/\.(mp4|mov)$/i,''));
   return `<div class="video-player" data-source="${escape(source)}" role="group" aria-label="Video: ${label}">
-    <video playsinline preload="none" tabindex="-1" aria-label="${label}"></video>
+    <video muted playsinline preload="none" tabindex="-1" aria-label="${label}"></video>
     <img class="vp-poster" src="${escape(poster)}" alt="" loading="lazy" decoding="async">
     ${btn('vp-center','Play video','play')}
     <div class="vp-controls">
@@ -29,8 +29,8 @@ export function videoMarkup({source, poster, title}) {
         ${btn('vp-toggle','Play video','play')}
         <span class="vp-time"><span class="vp-current">0:00</span><span class="vp-duration-group"> / <span class="vp-duration">0:00</span></span></span>
         <span class="vp-spacer"></span>
-        ${btn('vp-mute','Mute video','volume')}
-        <input class="vp-volume" type="range" min="0" max="1" step=".05" value="1" aria-label="Volume">
+        ${btn('vp-mute','Unmute video','mute')}
+        <input class="vp-volume" type="range" min="0" max="1" step=".05" value="0" aria-label="Volume">
         ${btn('vp-fullscreen','Full screen','expand')}
       </div>
     </div>
@@ -38,10 +38,46 @@ export function videoMarkup({source, poster, title}) {
   </div>`;
 }
 
-let observer;
-const activePlayers = new WeakMap();
-let currentlyPlaying = null;
-const motionPreference = matchMedia('(prefers-reduced-data: reduce)');
+let preloadObserver, visibilityObserver;
+const activePlayers = new Map();
+const reducedData = matchMedia('(prefers-reduced-data: reduce)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const MAX_AUTOPLAY = 3;
+const allowAutoplay = () => !navigator.connection?.saveData && !reducedData.matches && !reducedMotion.matches;
+const isFullscreen = player => document.fullscreenElement === player || document.webkitFullscreenElement === player || player.querySelector('video').webkitDisplayingFullscreen;
+function silenceOthers(video) {
+  for (const other of activePlayers.values()) if (other.video !== video && !other.video.muted) other.video.muted = true;
+}
+function reconcilePlayback() {
+  const candidates = [];
+  const fullscreenActive = [...activePlayers.keys()].some(isFullscreen);
+  for (const [player,state] of activePlayers) {
+    if (document.hidden || (fullscreenActive && !isFullscreen(player)) || (!state.visible && !isFullscreen(player))) {
+      state.video.pause();
+      state.video.muted = true;
+      state.manual = false;
+      state.blocked = false;
+      continue;
+    }
+    if (isFullscreen(player) || state.manual) continue;
+    if (allowAutoplay() && !state.userPaused && !state.blocked && state.visible) candidates.push(state);
+    else state.video.pause();
+  }
+  // Prefer existing playback, then the most visible clips. Limit decoding
+  // work to three automatic previews even on long, dense project galleries.
+  candidates.sort((a,b) => Number(a.video.paused)-Number(b.video.paused) || b.ratio-a.ratio);
+  const automatic = new Set(candidates.slice(0,MAX_AUTOPLAY));
+  for (const state of candidates) {
+    if (automatic.has(state)) {
+      if (state.video.paused && !state.pending) state.play(false);
+    } else state.video.pause();
+  }
+}
+document.addEventListener('visibilitychange',reconcilePlayback);
+reducedData.addEventListener('change',reconcilePlayback);
+reducedMotion.addEventListener('change',reconcilePlayback);
+navigator.connection?.addEventListener?.('change',reconcilePlayback);
+
 const loadMetadata = player => {
   const video = player.querySelector('video');
   if (video.hasAttribute('src')) return;
@@ -66,10 +102,11 @@ function setupPlayer(player) {
   const volume = player.querySelector('.vp-volume');
   const fullscreen = player.querySelector('.vp-fullscreen');
   const status = player.querySelector('.vp-status');
-  const state = {seeking:false, requested:false};
+  const state = {video, seeking:false, requested:false, visible:false, ratio:0, manual:false, userPaused:false, blocked:false, pending:false};
+  video.muted = true;
   activePlayers.set(player,state);
   // A poster remains visible through metadata preloading; it is removed only
-  // once the visitor actually starts playback.
+  // once playback actually starts.
   const updateTime = () => {
     const length = video.duration;
     const valid = Number.isFinite(length) && length > 0;
@@ -85,7 +122,6 @@ function setupPlayer(player) {
     player.classList.toggle('is-playing', playing);
     if (state.requested) player.classList.add('has-started');
     for (const button of [center,toggle]) setButton(button,playing?'pause':'play',playing?'Pause video':'Play video');
-    if (!playing && currentlyPlaying === video) currentlyPlaying = null;
   };
   const syncVolume = () => {
     const silent = video.muted || video.volume === 0;
@@ -94,36 +130,52 @@ function setupPlayer(player) {
   };
   const clearStatus=()=>{ status.hidden=true; status.textContent=''; };
   const showStatus=message=>{status.hidden=false;status.textContent=message};
-  function play() {
+  function play(manual = true) {
     clearStatus(); state.requested=true;
+    if (manual) {
+      state.manual = true; state.userPaused = false; state.blocked = false;
+    } else {
+      video.muted = true;
+    }
+    video.loop = !manual;
     player.classList.add('has-started');
-    if (currentlyPlaying && currentlyPlaying !== video) currentlyPlaying.pause();
-    currentlyPlaying=video;
     if (!video.hasAttribute('src')) loadMetadata(player);
     if (video.ended) video.currentTime=0;
+    state.pending = true;
     const promise=video.play();
-    if (promise) promise.catch(()=>{if(video.paused){syncPlay();showStatus('Unable to play. Tap play to try again.')}});
+    if (promise) promise.catch(()=>{
+      if(video.paused){
+        syncPlay();
+        if (manual && state.manual) showStatus('Unable to play. Tap play to try again.');
+        else if (state.visible && !state.userPaused && !document.hidden) state.blocked = true;
+      }
+    }).finally(()=>{state.pending=false;});
+    else state.pending=false;
   }
+  state.play=play;
   function togglePlayback(){
     if (video.paused || video.ended) play();
-    else video.pause();
+    else {
+      state.userPaused=true; state.manual=false; video.pause();
+      reconcilePlayback();
+    }
   }
   center.addEventListener('click',togglePlayback);
   toggle.addEventListener('click',togglePlayback);
   video.addEventListener('click',togglePlayback);
   video.addEventListener('play',()=>{
-    if(currentlyPlaying && currentlyPlaying !== video) currentlyPlaying.pause();
-    currentlyPlaying=video;syncPlay();
+    if(!video.muted && video.volume>0) silenceOthers(video);
+    syncPlay();
   });
   video.addEventListener('playing',()=>{player.classList.add('is-ready');clearStatus();syncPlay();});
   video.addEventListener('loadeddata',()=>{if(state.requested)player.classList.add('is-ready');});
   video.addEventListener('pause',syncPlay);
-  video.addEventListener('ended',syncPlay);
+  video.addEventListener('ended',()=>{state.userPaused=true;state.manual=false;syncPlay();reconcilePlayback();});
   for (const event of ['timeupdate','durationchange','loadedmetadata','seeked']) video.addEventListener(event,updateTime);
-  video.addEventListener('volumechange',syncVolume);
-  video.addEventListener('waiting',()=>{if(state.requested&&!video.paused)showStatus('Loading…');});
+  video.addEventListener('volumechange',()=>{if(!video.muted && video.volume>0) silenceOthers(video);syncVolume();});
+  video.addEventListener('waiting',()=>{if(state.manual&&!video.paused)showStatus('Loading…');});
   video.addEventListener('canplay',clearStatus);
-  video.addEventListener('error',()=>{if(state.requested)showStatus('Video unavailable. Tap play to retry.');if(currentlyPlaying===video)currentlyPlaying=null;video.removeAttribute('src');player.classList.remove('is-ready');syncPlay();});
+  video.addEventListener('error',()=>{if(state.manual)showStatus('Video unavailable. Tap play to retry.');state.blocked=true;video.removeAttribute('src');player.classList.remove('is-ready');syncPlay();});
   seek.addEventListener('input',()=>{
     if(!Number.isFinite(video.duration)||video.duration<=0)return;
     state.seeking=true;
@@ -133,8 +185,8 @@ function setupPlayer(player) {
   });
   seek.addEventListener('change',()=>{state.seeking=false;updateTime();});
   seek.addEventListener('blur',()=>{state.seeking=false;updateTime();});
-  mute.addEventListener('click',()=>{if(video.volume===0){video.volume=1;video.muted=false;}else video.muted=!video.muted;});
-  volume.addEventListener('input',()=>{video.volume=Number(volume.value);video.muted=video.volume===0;});
+  mute.addEventListener('click',()=>{if(video.volume===0){video.volume=1;video.muted=false;}else video.muted=!video.muted;if(!video.muted){silenceOthers(video);state.manual=true;}});
+  volume.addEventListener('input',()=>{video.volume=Number(volume.value);video.muted=video.volume===0;if(!video.muted){silenceOthers(video);state.manual=true;}});
   const fullSupported = Boolean(player.requestFullscreen || player.webkitRequestFullscreen || video.webkitEnterFullscreen);
   fullscreen.hidden = !fullSupported;
   fullscreen.addEventListener('click',async()=>{
@@ -147,7 +199,7 @@ function setupPlayer(player) {
       if(video.webkitEnterFullscreen){if(video.readyState===0){play();video.addEventListener('loadedmetadata',()=>{try{video.webkitEnterFullscreen();}catch{}},{once:true});}else video.webkitEnterFullscreen();}
     } catch { if(video.webkitEnterFullscreen){try{video.webkitEnterFullscreen();}catch{}} }
   });
-  const fullscreenChange=()=>setButton(fullscreen,document.fullscreenElement===player||document.webkitFullscreenElement===player?'collapse':'expand',document.fullscreenElement===player||document.webkitFullscreenElement===player?'Exit full screen':'Full screen');
+  const fullscreenChange=()=>{setButton(fullscreen,isFullscreen(player)?'collapse':'expand',isFullscreen(player)?'Exit full screen':'Full screen');reconcilePlayback();};
   player.addEventListener('fullscreenchange',fullscreenChange);
   player.addEventListener('webkitfullscreenchange',fullscreenChange);
   player.addEventListener('keydown',e=>{
@@ -155,18 +207,31 @@ function setupPlayer(player) {
     if(e.code==='Space'){e.preventDefault();togglePlayback();}
   });
   syncPlay();syncVolume();updateTime();
-  if(observer)observer.observe(player);
+  if(preloadObserver)preloadObserver.observe(player);
+  if(visibilityObserver)visibilityObserver.observe(player);
 }
 export function initVideoPlayers(root=document) {
-  if(observer) observer.disconnect();
-  // Preload metadata only just before a player enters the viewport. For
-  // data-saver connections, wait for the user to request playback.
-  if('IntersectionObserver' in window && !navigator.connection?.saveData && !motionPreference.matches) {
-    observer = new IntersectionObserver(entries=>{
+  preloadObserver?.disconnect();
+  visibilityObserver?.disconnect();
+  for (const state of activePlayers.values()) state.video.pause();
+  activePlayers.clear();
+  if ('IntersectionObserver' in window) {
+    preloadObserver = new IntersectionObserver(entries=>{
       for(const entry of entries) if(entry.isIntersecting){
-        loadMetadata(entry.target);observer.unobserve(entry.target);
+        if(!navigator.connection?.saveData && !reducedData.matches) loadMetadata(entry.target);
+        preloadObserver.unobserve(entry.target);
       }
     },{rootMargin:'220px 0px'});
-  } else observer=null;
+    visibilityObserver = new IntersectionObserver(entries=>{
+      for(const entry of entries) {
+        const state = activePlayers.get(entry.target);
+        if (!state) continue;
+        state.ratio = entry.intersectionRatio;
+        // A little hysteresis prevents repeated play/pause at the viewport edge.
+        state.visible = entry.isIntersecting && state.ratio >= (state.visible ? .15 : .30);
+      }
+      reconcilePlayback();
+    },{threshold:[0,.15,.30,.50,.75,1]});
+  }
   root.querySelectorAll('.video-player').forEach(setupPlayer);
 }
