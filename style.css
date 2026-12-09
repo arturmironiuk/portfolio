@@ -101,3 +101,6 @@
 @container(max-height:125px){.video-player .vp-center{width:36px;height:36px}.video-player .vp-controls{padding:4px 8px 2px}.vp-toolbar{margin:0}.vp-toolbar button{width:26px;height:26px}.vp-progress{height:11px}.vp-volume{display:none}}
 /* Keep the actual design colors and original artwork framing. */
 @media(max-width:700px){.hero h1{letter-spacing:-.02em}.contact h2,.project-footer h2{transform:rotate(-2deg)}}
+
+/* Let the native video poster be visible during muted autoplay startup. */
+.video-player.is-autoplaying .vp-poster{visibility:hidden}

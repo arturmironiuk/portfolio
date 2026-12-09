@@ -1,6 +1,6 @@
 import {caseStudies} from './project-data.js';
 import {videoSources} from './video-sources.js';
-import {videoMarkup, initVideoPlayers} from './video-player.js';
+import {videoMarkup, initVideoPlayers} from './video-player.js?v=3';
 const projects=[
  {id:'walk15',title:'Walk15',type:'Branding | Illustration | Ads | UX/UI | Animation',cover:'1a021.webp',crop:[116.27,116.11,-8.71,-6.38],groups:['Illustration','Motion & video','Branding','Social media']},
  {id:'skinija',title:'Skinija',type:'Campaigns | Social media | Animation',cover:'458f0.webp',groups:['Motion & video','Social media']},

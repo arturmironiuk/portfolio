@@ -20,7 +20,7 @@ const formatTime = value => {
 export function videoMarkup({source, poster, title}) {
   const label = escape(title.replace(/\.(mp4|mov)$/i,''));
   return `<div class="video-player" data-source="${escape(source)}" role="group" aria-label="Video: ${label}">
-    <video muted playsinline preload="none" tabindex="-1" aria-label="${label}"></video>
+    <video muted playsinline webkit-playsinline preload="none" tabindex="-1" aria-label="${label}"></video>
     <img class="vp-poster" src="${escape(poster)}" alt="" loading="lazy" decoding="async">
     ${btn('vp-center','Play video','play')}
     <div class="vp-controls">
@@ -48,20 +48,24 @@ const isFullscreen = player => document.fullscreenElement === player || document
 function silenceOthers(video) {
   for (const other of activePlayers.values()) if (other.video !== video && !other.video.muted) other.video.muted = true;
 }
+function pausePreview(state) {
+  state.video.autoplay = false;
+  state.video.pause();
+}
 function reconcilePlayback() {
   const candidates = [];
   const fullscreenActive = [...activePlayers.keys()].some(isFullscreen);
   for (const [player,state] of activePlayers) {
     if (document.hidden || (fullscreenActive && !isFullscreen(player)) || (!state.visible && !isFullscreen(player))) {
-      state.video.pause();
+      pausePreview(state);
       state.video.muted = true;
       state.manual = false;
       state.blocked = false;
       continue;
     }
     if (isFullscreen(player) || state.manual) continue;
-    if (allowAutoplay() && !state.userPaused && !state.blocked && state.visible) candidates.push(state);
-    else state.video.pause();
+    if (allowAutoplay() && !state.userPaused && state.visible) candidates.push(state);
+    else pausePreview(state);
   }
   // Prefer existing playback, then the most visible clips. Limit decoding
   // work to three automatic previews even on long, dense project galleries.
@@ -69,13 +73,16 @@ function reconcilePlayback() {
   const automatic = new Set(candidates.slice(0,MAX_AUTOPLAY));
   for (const state of candidates) {
     if (automatic.has(state)) {
-      if (state.video.paused && !state.pending) state.play(false);
-    } else state.video.pause();
+      if (state.video.paused && !state.pending && !state.blocked) state.play(false);
+    } else pausePreview(state);
   }
 }
 document.addEventListener('visibilitychange',reconcilePlayback);
-reducedData.addEventListener('change',reconcilePlayback);
-reducedMotion.addEventListener('change',reconcilePlayback);
+window.addEventListener('pageshow',reconcilePlayback);
+for (const query of [reducedData,reducedMotion]) {
+  if(query.addEventListener) query.addEventListener('change',reconcilePlayback);
+  else query.addListener?.(reconcilePlayback);
+}
 navigator.connection?.addEventListener?.('change',reconcilePlayback);
 
 const loadMetadata = player => {
@@ -83,7 +90,6 @@ const loadMetadata = player => {
   if (video.hasAttribute('src')) return;
   video.preload = 'metadata';
   video.src = player.dataset.source;
-  video.load();
 };
 function setButton(button, icon, label) {
   button.innerHTML = svg(icon);
@@ -103,7 +109,7 @@ function setupPlayer(player) {
   const fullscreen = player.querySelector('.vp-fullscreen');
   const status = player.querySelector('.vp-status');
   const state = {video, seeking:false, requested:false, visible:false, ratio:0, manual:false, userPaused:false, blocked:false, pending:false};
-  video.muted = true;
+  video.defaultMuted = true; video.muted = true; video.playsInline = true;
   activePlayers.set(player,state);
   // A poster remains visible through metadata preloading; it is removed only
   // once playback actually starts.
@@ -134,20 +140,33 @@ function setupPlayer(player) {
     clearStatus(); state.requested=true;
     if (manual) {
       state.manual = true; state.userPaused = false; state.blocked = false;
+      video.autoplay = false;
     } else {
+      video.defaultMuted = true;
       video.muted = true;
+      video.playsInline = true;
+      // Use WebKit's native inline muted autoplay as well as play().
+      video.autoplay = true;
+      video.setAttribute('poster',player.querySelector('.vp-poster').src);
+      player.classList.add('is-autoplaying');
     }
     video.loop = !manual;
     player.classList.add('has-started');
     if (!video.hasAttribute('src')) loadMetadata(player);
+    video.preload='auto';
     if (video.ended) video.currentTime=0;
     state.pending = true;
     const promise=video.play();
-    if (promise) promise.catch(()=>{
+    if (promise) promise.catch(error=>{
       if(video.paused){
         syncPlay();
         if (manual && state.manual) showStatus('Unable to play. Tap play to try again.');
-        else if (state.visible && !state.userPaused && !document.hidden) state.blocked = true;
+        else if (state.visible && !state.userPaused && !document.hidden && error.name !== 'AbortError') {
+          state.blocked = true;
+          // Keep the native autoplay path available in case WebKit starts
+          // when buffering completes; the poster and play control remain.
+          player.classList.remove('is-autoplaying');
+        }
       }
     }).finally(()=>{state.pending=false;});
     else state.pending=false;
@@ -156,7 +175,7 @@ function setupPlayer(player) {
   function togglePlayback(){
     if (video.paused || video.ended) play();
     else {
-      state.userPaused=true; state.manual=false; video.pause();
+      state.userPaused=true; state.manual=false; pausePreview(state);
       reconcilePlayback();
     }
   }
@@ -164,6 +183,8 @@ function setupPlayer(player) {
   toggle.addEventListener('click',togglePlayback);
   video.addEventListener('click',togglePlayback);
   video.addEventListener('play',()=>{
+    if (!state.manual && (state.userPaused || !state.visible || document.hidden || !allowAutoplay())) {pausePreview(state);return;}
+    state.blocked=false;
     if(!video.muted && video.volume>0) silenceOthers(video);
     syncPlay();
   });
@@ -174,7 +195,7 @@ function setupPlayer(player) {
   for (const event of ['timeupdate','durationchange','loadedmetadata','seeked']) video.addEventListener(event,updateTime);
   video.addEventListener('volumechange',()=>{if(!video.muted && video.volume>0) silenceOthers(video);syncVolume();});
   video.addEventListener('waiting',()=>{if(state.manual&&!video.paused)showStatus('Loading…');});
-  video.addEventListener('canplay',clearStatus);
+  video.addEventListener('canplay',()=>{clearStatus();if(state.visible&&!state.manual&&!state.blocked&&!state.userPaused&&video.paused&&!state.pending)reconcilePlayback();});
   video.addEventListener('error',()=>{if(state.manual)showStatus('Video unavailable. Tap play to retry.');state.blocked=true;video.removeAttribute('src');player.classList.remove('is-ready');syncPlay();});
   seek.addEventListener('input',()=>{
     if(!Number.isFinite(video.duration)||video.duration<=0)return;
@@ -185,8 +206,8 @@ function setupPlayer(player) {
   });
   seek.addEventListener('change',()=>{state.seeking=false;updateTime();});
   seek.addEventListener('blur',()=>{state.seeking=false;updateTime();});
-  mute.addEventListener('click',()=>{if(video.volume===0){video.volume=1;video.muted=false;}else video.muted=!video.muted;if(!video.muted){silenceOthers(video);state.manual=true;}});
-  volume.addEventListener('input',()=>{video.volume=Number(volume.value);video.muted=video.volume===0;if(!video.muted){silenceOthers(video);state.manual=true;}});
+  mute.addEventListener('click',()=>{if(video.volume===0){video.volume=1;video.muted=false;}else video.muted=!video.muted;if(!video.muted){video.autoplay=false;silenceOthers(video);state.manual=true;}});
+  volume.addEventListener('input',()=>{video.volume=Number(volume.value);video.muted=video.volume===0;if(!video.muted){video.autoplay=false;silenceOthers(video);state.manual=true;}});
   const fullSupported = Boolean(player.requestFullscreen || player.webkitRequestFullscreen || video.webkitEnterFullscreen);
   fullscreen.hidden = !fullSupported;
   fullscreen.addEventListener('click',async()=>{
@@ -213,7 +234,7 @@ function setupPlayer(player) {
 export function initVideoPlayers(root=document) {
   preloadObserver?.disconnect();
   visibilityObserver?.disconnect();
-  for (const state of activePlayers.values()) state.video.pause();
+  for (const state of activePlayers.values()) pausePreview(state);
   activePlayers.clear();
   if ('IntersectionObserver' in window) {
     preloadObserver = new IntersectionObserver(entries=>{
