@@ -140,3 +140,13 @@ html.lightbox-open{overflow:hidden}
  .video-player.is-interacting .vp-controls,.video-player.is-interacting:focus-within .vp-controls{opacity:1;pointer-events:auto}
 }
 @media(prefers-reduced-motion:reduce){.work-results,.video-player .vp-controls{transition:none!important}}
+
+/* Artwork can be clicked or zoomed without accidental blue selection or drag ghosts. */
+img,.cover,.gallery-media,.portrait,.image-lightbox{
+ -webkit-user-select:none;
+ user-select:none;
+}
+img,.cover,.card{
+ -webkit-user-drag:none;
+}
+img::selection{background:transparent}

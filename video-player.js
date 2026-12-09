@@ -21,7 +21,7 @@ export function videoMarkup({source, poster, title}) {
   const label = escape(title.replace(/\.(mp4|mov)$/i,''));
   return `<div class="video-player" data-source="${escape(source)}" role="group" aria-label="Video: ${label}">
     <video muted playsinline webkit-playsinline preload="none" tabindex="-1" aria-label="${label}"></video>
-    <img class="vp-poster" src="${escape(poster)}" alt="" loading="lazy" decoding="async">
+    <img draggable="false" class="vp-poster" src="${escape(poster)}" alt="" loading="lazy" decoding="async">
     ${btn('vp-center','Play video','play')}
     <div class="vp-controls">
       <input class="vp-progress" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek video" disabled>
