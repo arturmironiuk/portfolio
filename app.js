@@ -85,11 +85,12 @@ function gallery(p,d){
     const gap='margin-top:'+u(b.gap);
     if(b.heading) return `<h2 class="gallery-heading" style="${gap};--heading-size:${u(b.font)};--heading-height:${u(b.h)}">${escapeHTML(b.heading)}</h2>`;
     return `<div class="fig-row" style="${gap};aspect-ratio:${d.width}/${b.h}">${b.media.map(a=>{
-      const style=`left:${percent(a.x,d.width)}%;top:${percent(a.y,b.h)}%;width:${percent(a.w,d.width)}%;height:${percent(a.h,b.h)}%;border-radius:${a.radius||4}px;${cropStyle(a.crop)}`;
+      const isBadges=p.id==='walk15'&&a.video==='badges3.mp4';
+      const style=`left:${percent(a.x,d.width)}%;top:${percent(a.y,b.h)}%;width:${percent(a.w,d.width)}%;height:${percent(a.h,b.h)}%;border-radius:${isBadges?0:(a.radius||4)}px;${cropStyle(a.crop)}`;
       const source=a.video&&videoSources[a.video];
       const contents=source?videoMarkup({source,poster:asset(a.file),title:a.video}):imageTag(a,p)+(a.video?`<span class="video-still" title="Original video file not included in the Figma export">Video still</span>`:'');
       const zoomAttrs=source?'':` tabindex="0" role="button" aria-label="View ${escapeHTML(a.alt||p.title+' artwork')} full screen"`;
-      return `<div class="gallery-media fig-media ${a.crop?'crop':''} ${source?'':'is-zoomable'}" style="${style}"${zoomAttrs}>${contents}</div>`;
+      return `<div class="gallery-media fig-media ${a.crop?'crop':''} ${source?'':'is-zoomable'}${isBadges?' badges-video':''}" style="${style}"${zoomAttrs}>${contents}</div>`;
     }).join('')}</div>`;
   }).join('')+`<div aria-hidden="true" style="height:${u(d.bottom)}"></div>`;
 }

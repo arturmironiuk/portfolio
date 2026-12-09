@@ -150,3 +150,12 @@ img,.cover,.card{
  -webkit-user-drag:none;
 }
 img::selection{background:transparent}
+
+/* Seamless Walk15 badges: the original video has clean paper-coloured edges.
+   Avoid exposing a subpixel strip of the dark player through the Figma crop. */
+.fig-media.badges-video{box-shadow:none;background:var(--paper)}
+.fig-media.badges-video .video-player:not(:fullscreen){background:var(--paper)}
+.fig-media.badges-video .video-player:not(:fullscreen) :is(video,.vp-poster){
+ height:calc(100% + 2px);
+ top:-1px;
+}
