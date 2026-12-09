@@ -104,3 +104,25 @@
 
 /* Let the native video poster be visible during muted autoplay startup. */
 .video-player.is-autoplaying .vp-poster{visibility:hidden}
+
+/* Gallery image lightbox, small filter transition and quiet autoplay on touch screens. */
+.work-results{display:grid;gap:96px;opacity:1;transition:opacity 150ms ease}
+.work-results.is-switching{opacity:0}
+.fig-media.is-zoomable{cursor:zoom-in}
+.fig-media.is-zoomable:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+.image-lightbox{position:fixed;inset:0;width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;padding:52px 18px 22px;border:0;background:#111;color:#fff;box-sizing:border-box;overflow:hidden}
+.image-lightbox::backdrop{background:#000e}
+.image-lightbox[open]{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px}
+.image-lightbox img{display:block;max-width:100%;max-height:calc(100dvh - 118px);width:auto;height:auto;object-fit:contain;min-height:0}
+.image-lightbox .lightbox-caption{font:400 12px/1.35 Inter,Arial,sans-serif;color:#d9d9d9;text-align:center;max-width:90vw;max-height:3em;overflow:hidden}
+.lightbox-close{position:absolute;z-index:2;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:42px;height:42px;border:0;border-radius:50%;background:#272727;color:#fff;font:300 32px/1 Inter,Arial,sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.lightbox-close:hover{background:#404040}
+.lightbox-close:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.video-player .vp-controls{transition:opacity 140ms ease}
+@media(max-width:1000px){.work-results{gap:70px}}
+@media(max-width:700px){.work-results{gap:56px}}
+@media(hover:none),(pointer:coarse){
+ .video-player.has-started .vp-controls,.video-player:focus-within .vp-controls{opacity:0;pointer-events:none}
+ .video-player.is-interacting .vp-controls,.video-player.is-interacting:focus-within .vp-controls{opacity:1;pointer-events:auto}
+}
+@media(prefers-reduced-motion:reduce){.work-results,.video-player .vp-controls{transition:none!important}}
