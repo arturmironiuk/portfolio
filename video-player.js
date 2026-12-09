@@ -68,7 +68,7 @@ function reconcilePlayback() {
     else pausePreview(state);
   }
   // Prefer existing playback, then the most visible clips. Limit decoding
-  // work to three automatic previews even on long, dense project galleries.
+  // work to four automatic previews even on long, dense project galleries.
   candidates.sort((a,b) => Number(a.video.paused)-Number(b.video.paused) || b.ratio-a.ratio);
   const automatic = new Set(candidates.slice(0,MAX_AUTOPLAY));
   for (const state of candidates) {
@@ -141,7 +141,10 @@ function setupPlayer(player) {
     if (manual) {
       state.manual = true; state.userPaused = false; state.blocked = false;
       video.autoplay = false;
+      player.classList.remove('is-autoplaying');
+      player.classList.add('is-interacting');
     } else {
+      player.classList.remove('is-interacting');
       video.defaultMuted = true;
       video.muted = true;
       video.playsInline = true;
@@ -175,7 +178,7 @@ function setupPlayer(player) {
   function togglePlayback(){
     if (video.paused || video.ended) play();
     else {
-      state.userPaused=true; state.manual=false; pausePreview(state);
+      state.userPaused=true; state.manual=false; state.blocked=false; pausePreview(state);
       reconcilePlayback();
     }
   }
@@ -189,7 +192,9 @@ function setupPlayer(player) {
     syncPlay();
   });
   video.addEventListener('playing',()=>{player.classList.add('is-ready');clearStatus();syncPlay();});
-  video.addEventListener('loadeddata',()=>{if(state.requested)player.classList.add('is-ready');});
+  // Keep the poster visible until video frames are actually playing, so
+  // network buffering never shows a blank or half-loaded frame.
+  video.addEventListener('loadeddata',()=>{});
   video.addEventListener('pause',syncPlay);
   video.addEventListener('ended',()=>{state.userPaused=true;state.manual=false;syncPlay();reconcilePlayback();});
   for (const event of ['timeupdate','durationchange','loadedmetadata','seeked']) video.addEventListener(event,updateTime);
